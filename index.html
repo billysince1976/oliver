@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vampire Survivor</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #1a1a2e;
+            color: #fff;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .power-up-notification {
+            position: absolute;
+            top: 20%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 255, 0, 0.9);
+            color: #000;
+            padding: 15px 25px;
+            border-radius: 10px;
+            font-weight: bold;
+            font-size: 18px;
+            z-index: 15;
+            animation: powerUpFade 3s ease-out forwards;
+        }
+
+        @keyframes powerUpFade {
+            0% { opacity: 1; transform: translate(-50%, -50%) scale(1.2); }
+            20% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            80% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); }
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 800px;
+            height: 600px;
+            background: linear-gradient(45deg, #16213e, #0f3460);
+            border: 2px solid #e94560;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        canvas {
+            display: block;
+            background: radial-gradient(circle at center, #1a1a2e 0%, #0d1117 100%);
+        }
+
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            z-index: 10;
+            background: rgba(0,0,0,0.7);
+            padding: 10px;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            padding: 30px;
+            border-radius: 10px;
+            text-align: center;
+            display: none;
+            z-index: 20;
+            border: 2px solid #e94560;
+        }
+
+        #startScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            padding: 40px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 20;
+            border: 2px solid #e94560;
+        }
+
+        button {
+            background: #e94560;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px;
+            font-family: 'Courier New', monospace;
+        }
+
+        button:hover {
+            background: #c73650;
+        }
+
+        .controls {
+            margin-top: 20px;
+            font-size: 12px;
+            color: #ccc;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        
+        <div id="ui">
+            <div>Health: <span id="health">100</span></div>
+            <div>Score: <span id="score">0</span></div>
+            <div>Time: <span id="time">0</span>s</div>
+            <div>Level: <span id="level">1</span></div>
+            <div>💣 Nukes: <span id="nukes">0</span></div>
+        </div>
+
+        <div id="startScreen">
+            <h1 style="color: #e94560; margin-bottom: 20px;">🧛 VAMPIRE SURVIVOR 🧛</h1>
+            <p>Survive the endless waves of monsters!</p>
+            <p>Collect gems to level up and gain new abilities.</p>
+            <p>🍎 Catch falling apples for powerful bonuses!</p>
+            <button onclick="startGame()">START GAME</button>
+            <div class="controls">
+                <p><strong>Controls:</strong></p>
+                <p>WASD or Arrow Keys - Move</p>
+                <p>N - Use Nuke (clears all enemies)</p>
+                <p>Auto-attack enemies nearby</p>
+                <p>Collect blue gems for experience</p>
+                <p>Gain a nuke every 200 points!</p>
+                <p>🍎 Apples grant: Health, Fast Gun, Teammate, or Air Support!</p>
+            </div>
+        </div>
+
+        <div id="gameOver">
+            <h2 style="color: #e94560;">Game Over!</h2>
+            <p>Final Score: <span id="finalScore">0</span></p>
+            <p>Time Survived: <span id="finalTime">0</span>s</p>
+            <button onclick="restartGame()">Play Again</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game state
+        let gameRunning = false;
+        let gameTime = 0;
+        let score = 0;
+        let level = 1;
+
+        // Audio system
+        let audioContext;
+        let backgroundMusicSource;
+        let masterGain;
+
+        // Initialize audio
+        function initAudio() {
+            try {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                masterGain = audioContext.createGain();
+                masterGain.connect(audioContext.destination);
+                masterGain.gain.value = 0.3;
+                
+                // Start background music
+                playBackgroundMusic();
+            } catch (e) {
+                console.log('Audio not supported');
+            }
+        }
+
+        // Simple sound synthesis
+        function playSound(frequency, duration, type = 'square', volume = 0.1) {
+            if (!audioContext) return;
+            
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(masterGain);
+            
+            oscillator.frequency.value = frequency;
+            oscillator.type = type;
+            
+            gainNode.gain.setValueAtTime(volume, audioContext.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + duration);
+            
+            oscillator.start(audioContext.currentTime);
+            oscillator.stop(audioContext.currentTime + duration);
+        }
+
+        function playBackgroundMusic() {
+            if (!audioContext) return;
+            
+            // Simple background drone
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+            
+            oscillator.connect(gainNode);
+            gainNode.connect(masterGain);
+            
+            oscillator.frequency.value = 80;
+            oscillator.type = 'sawtooth';
+            gainNode.gain.value = 0.05;
+            
+            oscillator.start();
+            backgroundMusicSource = oscillator;
+        }
+
+        function playShootSound() {
+            playSound(800, 0.1, 'square', 0.05);
+        }
+
+        function playPowerUpSound() {
+            playSound(660, 0.3, 'sine', 0.1);
+            setTimeout(() => playSound(880, 0.3, 'sine', 0.1), 100);
+        }
+
+        function playExplosionSound() {
+            playSound(200, 0.5, 'sawtooth', 0.2);
+            setTimeout(() => playSound(150, 0.3, 'sawtooth', 0.15), 100);
+        }
+
+        // Player object
+        const player = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            width: 20,
+            height: 20,
+            health: 100,
+            maxHealth: 100,
+            speed: 3,
+            experience: 0,
+            experienceToNext: 100,
+            nukes: 0,
+            fastGunTimer: 0,
+            teammates: [],
+            helicopterTimer: 0
+        };
+
+        // Game arrays
+        let enemies = [];
+        let projectiles = [];
+        let gems = [];
+        let particles = [];
+        let explosions = [];
+        let apples = [];
+        let helicopterProjectiles = [];
+
+        // Score tracking for nukes
+        let lastNukeScore = 0;
+
+        // Power-up types
+        const powerUpTypes = [
+            { name: "Health Boost", color: "#ff6b6b", effect: "health" },
+            { name: "Fast Gun", color: "#ffd93d", effect: "fastgun" },
+            { name: "Teammate", color: "#6bcf7f", effect: "teammate" },
+            { name: "Air Support", color: "#4ecdc4", effect: "helicopter" }
+        ];
+
+        // Input handling
+        const keys = {};
+        document.addEventListener('keydown', (e) => keys[e.key.toLowerCase()] = true);
+        document.addEventListener('keyup', (e) => keys[e.key.toLowerCase()] = false);
+
+        // Enemy types
+        const enemyTypes = [
+            { color: '#8b0000', speed: 1, health: 30, damage: 10, size: 15, points: 10 },
+            { color: '#ff4444', speed: 1.5, health: 20, damage: 15, size: 12, points: 15 },
+            { color: '#4b0082', speed: 2, health: 40, damage: 20, size: 18, points: 25 }
+        ];
+
+        function startGame() {
+            document.getElementById('startScreen').style.display = 'none';
+            gameRunning = true;
+            gameTime = 0;
+            score = 0;
+            level = 1;
+            
+            // Initialize audio
+            initAudio();
+            
+            // Reset player
+            player.x = canvas.width / 2;
+            player.y = canvas.height / 2;
+            player.health = player.maxHealth;
+            player.experience = 0;
+            player.nukes = 0;
+            player.fastGunTimer = 0;
+            player.teammates = [];
+            player.helicopterTimer = 0;
+            
+            // Clear arrays
+            enemies = [];
+            projectiles = [];
+            gems = [];
+            particles = [];
+            explosions = [];
+            apples = [];
+            helicopterProjectiles = [];
+            
+            // Reset nuke tracking
+            lastNukeScore = 0;
+            
+            gameLoop();
+        }
+
+        function restartGame() {
+            document.getElementById('gameOver').style.display = 'none';
+            startGame();
+        }
+
+        function spawnEnemy() {
+            const side = Math.floor(Math.random() * 4);
+            let x, y;
+            
+            switch(side) {
+                case 0: x = Math.random() * canvas.width; y = -20; break;
+                case 1: x = canvas.width + 20; y = Math.random() * canvas.height; break;
+                case 2: x = Math.random() * canvas.width; y = canvas.height + 20; break;
+                case 3: x = -20; y = Math.random() * canvas.height; break;
+            }
+            
+            const typeIndex = Math.min(Math.floor(level / 3), enemyTypes.length - 1);
+            const type = enemyTypes[typeIndex];
+            
+            enemies.push({
+                x: x,
+                y: y,
+                width: type.size,
+                height: type.size,
+                health: type.health,
+                maxHealth: type.health,
+                speed: type.speed,
+                damage: type.damage,
+                color: type.color,
+                points: type.points
+            });
+        }
+
+        function spawnApple() {
+            const powerUpType = powerUpTypes[Math.floor(Math.random() * powerUpTypes.length)];
+            apples.push({
+                x: Math.random() * (canvas.width - 20),
+                y: -20,
+                width: 15,
+                height: 15,
+                vy: 2,
+                life: 600, // 10 seconds at 60fps
+                maxLife: 600,
+                type: powerUpType.effect,
+                color: powerUpType.color,
+                name: powerUpType.name
+            });
+        }
+
+        function showPowerUpNotification(message) {
+            // Remove existing notification
+            const existing = document.querySelector('.power-up-notification');
+            if (existing) existing.remove();
+            
+            // Create new notification
+            const notification = document.createElement('div');
+            notification.className = 'power-up-notification';
+            notification.textContent = message;
+            document.getElementById('gameContainer').appendChild(notification);
+            
+            // Remove after animation
+            setTimeout(() => {
+                if (notification.parentNode) {
+                    notification.parentNode.removeChild(notification);
+                }
+            }, 3000);
+        }
+
+        function applyPowerUp(type) {
+            playPowerUpSound();
+            
+            switch(type) {
+                case 'health':
+                    const healthGain = 30;
+                    player.health = Math.min(player.maxHealth, player.health + healthGain);
+                    showPowerUpNotification(`🍎 Health Restored! +${healthGain} HP`);
+                    break;
+                    
+                case 'fastgun':
+                    player.fastGunTimer = 900; // 15 seconds
+                    showPowerUpNotification('🍎 Fast Gun Activated! 15s');
+                    break;
+                    
+                case 'teammate':
+                    player.teammates.push({
+                        x: player.x + Math.random() * 100 - 50,
+                        y: player.y + Math.random() * 100 - 50,
+                        width: 15,
+                        height: 15,
+                        health: 50,
+                        maxHealth: 50,
+                        shootTimer: 0
+                    });
+                    showPowerUpNotification('🍎 Teammate Joined! They will fight with you!');
+                    break;
+                    
+                case 'helicopter':
+                    player.helicopterTimer = 900; // 15 seconds
+                    showPowerUpNotification('🍎 Air Support! Helicopter incoming for 15s');
+                    break;
+            }
+        }
+
+        function spawnGem(x, y) {
+            gems.push({
+                x: x,
+                y: y,
+                width: 8,
+                height: 8,
+                experience: 25,
+                color: '#00bfff'
+            });
+        }
+
+        function createParticle(x, y, color) {
+            for(let i = 0; i < 5; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 4,
+                    vy: (Math.random() - 0.5) * 4,
+                    life: 30,
+                    maxLife: 30,
+                    color: color
+                });
+            }
+        }
+
+        function useNuke() {
+            if (player.nukes <= 0) return;
+            
+            player.nukes--;
+            playExplosionSound();
+            
+            // Create explosion effect at player position
+            explosions.push({
+                x: player.x + player.width / 2,
+                y: player.y + player.height / 2,
+                radius: 0,
+                maxRadius: 400,
+                life: 60,
+                maxLife: 60
+            });
+            
+            // Create massive particle explosion
+            for(let i = 0; i < 50; i++) {
+                particles.push({
+                    x: player.x + player.width / 2,
+                    y: player.y + player.height / 2,
+                    vx: (Math.random() - 0.5) * 20,
+                    vy: (Math.random() - 0.5) * 20,
+                    life: 60,
+                    maxLife: 60,
+                    color: '#ff6600'
+                });
+            }
+            
+            // Award points for all enemies and spawn gems
+            enemies.forEach(enemy => {
+                score += enemy.points;
+                spawnGem(enemy.x + enemy.width/2, enemy.y + enemy.height/2);
+                createParticle(enemy.x + enemy.width/2, enemy.y + enemy.height/2, '#ffff00');
+            });
+            
+            // Clear all enemies
+            enemies = [];
+        }
+
+        function checkNukeReward() {
+            const nukesEarned = Math.floor(score / 200);
+            const nukesAlreadyHad = Math.floor(lastNukeScore / 200);
+            
+            if (nukesEarned > nukesAlreadyHad) {
+                player.nukes += (nukesEarned - nukesAlreadyHad);
+                // Create special effect for gaining nuke
+                createParticle(player.x + player.width/2, player.y + player.height/2, '#ff0000');
+                createParticle(player.x + player.width/2, player.y + player.height/2, '#ffff00');
+            }
+            
+            lastNukeScore = score;
+        }
+
+        function shootProjectile() {
+            if (enemies.length === 0) return;
+            
+            playShootSound();
+            
+            // Find nearest enemy
+            let nearestEnemy = enemies[0];
+            let minDistance = Math.hypot(player.x - nearestEnemy.x, player.y - nearestEnemy.y);
+            
+            enemies.forEach(enemy => {
+                const distance = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+                if (distance < minDistance) {
+                    minDistance = distance;
+                    nearestEnemy = enemy;
+                }
+            });
+            
+            if (minDistance < 200) {
+                const angle = Math.atan2(nearestEnemy.y - player.y, nearestEnemy.x - player.x);
+                
+                projectiles.push({
+                    x: player.x + player.width / 2,
+                    y: player.y + player.height / 2,
+                    vx: Math.cos(angle) * 8,
+                    vy: Math.sin(angle) * 8,
+                    width: 6,
+                    height: 6,
+                    damage: 25,
+                    life: 100
+                });
+            }
+        }
+
+        function shootHelicopterProjectile() {
+            if (enemies.length === 0) return;
+            
+            playShootSound();
+            
+            // Helicopter shoots from top of screen
+            const helicopterX = canvas.width / 2;
+            const helicopterY = 50;
+            
+            // Find random enemy
+            const randomEnemy = enemies[Math.floor(Math.random() * enemies.length)];
+            const angle = Math.atan2(randomEnemy.y - helicopterY, randomEnemy.x - helicopterX);
+            
+            helicopterProjectiles.push({
+                x: helicopterX,
+                y: helicopterY,
+                vx: Math.cos(angle) * 10,
+                vy: Math.sin(angle) * 10,
+                width: 8,
+                height: 8,
+                damage: 40,
+                life: 150
+            });
+        }
+
+        function teammateShoot(teammate) {
+            if (enemies.length === 0) return;
+            
+            // Find nearest enemy to teammate
+            let nearestEnemy = enemies[0];
+            let minDistance = Math.hypot(teammate.x - nearestEnemy.x, teammate.y - nearestEnemy.y);
+            
+            enemies.forEach(enemy => {
+                const distance = Math.hypot(teammate.x - enemy.x, teammate.y - enemy.y);
+                if (distance < minDistance) {
+                    minDistance = distance;
+                    nearestEnemy = enemy;
+                }
+            });
+            
+            if (minDistance < 150) {
+                const angle = Math.atan2(nearestEnemy.y - teammate.y, nearestEnemy.x - teammate.x);
+                
+                projectiles.push({
+                    x: teammate.x + teammate.width / 2,
+                    y: teammate.y + teammate.height / 2,
+                    vx: Math.cos(angle) * 7,
+                    vy: Math.sin(angle) * 7,
+                    width: 4,
+                    height: 4,
+                    damage: 20,
+                    life: 80,
+                    fromTeammate: true
+                });
+            }
+        }
+
+        function updatePlayer() {
+            // Movement
+            if ((keys['w'] || keys['arrowup']) && player.y > 0) {
+                player.y -= player.speed;
+            }
+            if ((keys['s'] || keys['arrowdown']) && player.y < canvas.height - player.height) {
+                player.y += player.speed;
+            }
+            if ((keys['a'] || keys['arrowleft']) && player.x > 0) {
+                player.x -= player.speed;
+            }
+            if ((keys['d'] || keys['arrowright']) && player.x < canvas.width - player.width) {
+                player.x += player.speed;
+            }
+            
+            // Nuke activation
+            if (keys['n']) {
+                useNuke();
+                keys['n'] = false; // Prevent spam
+            }
+            
+            // Update power-up timers
+            if (player.fastGunTimer > 0) {
+                player.fastGunTimer--;
+            }
+            if (player.helicopterTimer > 0) {
+                player.helicopterTimer--;
+            }
+            
+            // Update teammates
+            player.teammates.forEach((teammate, index) => {
+                // Move teammates towards player (loose follow)
+                const dx = player.x - teammate.x;
+                const dy = player.y - teammate.y;
+                const distance = Math.hypot(dx, dy);
+                
+                if (distance > 50) {
+                    teammate.x += (dx / distance) * 2;
+                    teammate.y += (dy / distance) * 2;
+                }
+                
+                // Teammate shooting
+                teammate.shootTimer++;
+                if (teammate.shootTimer > 40) {
+                    teammateShoot(teammate);
+                    teammate.shootTimer = 0;
+                }
+                
+                // Check if teammate is hit by enemies
+                enemies.forEach((enemy, enemyIndex) => {
+                    if (enemy.x < teammate.x + teammate.width &&
+                        enemy.x + enemy.width > teammate.x &&
+                        enemy.y < teammate.y + teammate.height &&
+                        enemy.y + enemy.height > teammate.y) {
+                        
+                        teammate.health -= enemy.damage;
+                        createParticle(teammate.x + teammate.width/2, teammate.y + teammate.height/2, '#ff0000');
+                        enemies.splice(enemyIndex, 1);
+                        
+                        if (teammate.health <= 0) {
+                            player.teammates.splice(index, 1);
+                        }
+                    }
+                });
+            });
+        }
+
+        function updateEnemies() {
+            enemies.forEach((enemy, enemyIndex) => {
+                // Move towards player
+                const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
+                enemy.x += Math.cos(angle) * enemy.speed;
+                enemy.y += Math.sin(angle) * enemy.speed;
+                
+                // Check collision with player
+                if (enemy.x < player.x + player.width &&
+                    enemy.x + enemy.width > player.x &&
+                    enemy.y < player.y + player.height &&
+                    enemy.y + enemy.height > player.y) {
+                    
+                    player.health -= enemy.damage;
+                    createParticle(player.x + player.width/2, player.y + player.height/2, '#ff0000');
+                    enemies.splice(enemyIndex, 1);
+                    
+                    if (player.health <= 0) {
+                        gameOver();
+                    }
+                }
+            });
+        }
+
+        function updateProjectiles() {
+            // Regular projectiles
+            projectiles.forEach((projectile, projIndex) => {
+                projectile.x += projectile.vx;
+                projectile.y += projectile.vy;
+                projectile.life--;
+                
+                // Remove if out of bounds or life expired
+                if (projectile.x < 0 || projectile.x > canvas.width || 
+                    projectile.y < 0 || projectile.y > canvas.height || 
+                    projectile.life <= 0) {
+                    projectiles.splice(projIndex, 1);
+                    return;
+                }
+                
+                // Check collision with enemies
+                enemies.forEach((enemy, enemyIndex) => {
+                    if (projectile.x < enemy.x + enemy.width &&
+                        projectile.x + projectile.width > enemy.x &&
+                        projectile.y < enemy.y + enemy.height &&
+                        projectile.y + projectile.height > enemy.y) {
+                        
+                        enemy.health -= projectile.damage;
+                        createParticle(enemy.x + enemy.width/2, enemy.y + enemy.height/2, enemy.color);
+                        projectiles.splice(projIndex, 1);
+                        
+                        if (enemy.health <= 0) {
+                            spawnGem(enemy.x + enemy.width/2, enemy.y + enemy.height/2);
+                            score += enemy.points;
+                            createParticle(enemy.x + enemy.width/2, enemy.y + enemy.height/2, '#ffff00');
+                            enemies.splice(enemyIndex, 1);
+                        }
+                    }
+                });
+            });
+            
+            // Helicopter projectiles
+            helicopterProjectiles.forEach((projectile, projIndex) => {
+                projectile.x += projectile.vx;
+                projectile.y += projectile.vy;
+                projectile.life--;
+                
+                // Remove if out of bounds or life expired
+                if (projectile.x < 0 || projectile.x > canvas.width || 
+                    projectile.y < 0 || projectile.y > canvas.height || 
+                    projectile.life <= 0) {
+                    helicopterProjectiles.splice(projIndex, 1);
+                    return;
+                }
+                
+                // Check collision with enemies
+                enemies.forEach((enemy, enemyIndex) => {
+                    if (projectile.x < enemy.x + enemy.width &&
+                        projectile.x + projectile.width > enemy.x &&
+                        projectile.y < enemy.y + enemy.height &&
+                        projectile.y + projectile.height > enemy.y) {
+                        
+                        enemy.health -= projectile.damage;
+                        createParticle(enemy.x + enemy.width/2, enemy.y + enemy.height/2, enemy.color);
+                        helicopterProjectiles.splice(projIndex, 1);
+                        
+                        if (enemy.health <= 0) {
+                            spawnGem(enemy.x + enemy.width/2, enemy.y + enemy.height/2);
+                            score += enemy.points;
+                            createParticle(enemy.x + enemy.width/2, enemy.y + enemy.height/2, '#ffff00');
+                            enemies.splice(enemyIndex, 1);
+                        }
+                    }
+                });
+            });
+        }
+
+        function updateApples() {
+            apples.forEach((apple, appleIndex) => {
+                apple.y += apple.vy;
+                apple.life--;
+                
+                // Remove if out of bounds or life expired
+                if (apple.y > canvas.height || apple.life <= 0) {
+                    apples.splice(appleIndex, 1);
+                    return;
+                }
+                
+                // Check collision with player
+                if (apple.x < player.x + player.width &&
+                    apple.x + apple.width > player.x &&
+                    apple.y < player.y + player.height &&
+                    apple.y + apple.height > player.y) {
+                    
+                    applyPowerUp(apple.type);
+                    createParticle(apple.x + apple.width/2, apple.y + apple.height/2, apple.color);
+                    apples.splice(appleIndex, 1);
+                }
+            });
+        }
+
+        function updateGems() {
+            gems.forEach((gem, gemIndex) => {
+                // Check collision with player
+                if (gem.x < player.x + player.width &&
+                    gem.x + gem.width > player.x &&
+                    gem.y < player.y + player.height &&
+                    gem.y + gem.height > player.y) {
+                    
+                    player.experience += gem.experience;
+                    createParticle(gem.x, gem.y, gem.color);
+                    gems.splice(gemIndex, 1);
+                    
+                    // Level up check
+                    if (player.experience >= player.experienceToNext) {
+                        level++;
+                        player.experience -= player.experienceToNext;
+                        player.experienceToNext = Math.floor(player.experienceToNext * 1.2);
+                        player.maxHealth += 10;
+                        player.health = Math.min(player.health + 20, player.maxHealth);
+                        createParticle(player.x + player.width/2, player.y + player.height/2, '#00ff00');
+                    }
+                }
+            });
+        }
+
+        function updateParticles() {
+            particles.forEach((particle, index) => {
+                particle.x += particle.vx;
+                particle.y += particle.vy;
+                particle.life--;
+                particle.vx *= 0.98;
+                particle.vy *= 0.98;
+                
+                if (particle.life <= 0) {
+                    particles.splice(index, 1);
+                }
+            });
+        }
+
+        function updateExplosions() {
+            explosions.forEach((explosion, index) => {
+                explosion.radius += explosion.maxRadius / explosion.maxLife;
+                explosion.life--;
+                
+                if (explosion.life <= 0) {
+                    explosions.splice(index, 1);
+                }
+            });
+        }
+
+        function draw() {
+            // Clear canvas
+            ctx.fillStyle = '#0d1117';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw helicopter if active
+            if (player.helicopterTimer > 0) {
+                ctx.fillStyle = '#4ecdc4';
+                ctx.fillRect(canvas.width / 2 - 20, 30, 40, 20);
+                ctx.fillStyle = '#ffff00';
+                ctx.fillRect(canvas.width / 2 - 25, 25, 50, 5);
+                // Helicopter timer indicator
+                ctx.fillStyle = 'rgba(76, 205, 196, 0.7)';
+                const helicopterTimeLeft = player.helicopterTimer / 900;
+                ctx.fillRect(canvas.width / 2 - 20, 55, 40 * helicopterTimeLeft, 3);
+            }
+            
+            // Draw player
+            ctx.fillStyle = '#00ff00';
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            
+            // Draw player health bar
+            const healthBarWidth = 30;
+            const healthBarHeight = 4;
+            const healthPercentage = player.health / player.maxHealth;
+            
+            ctx.fillStyle = '#ff0000';
+            ctx.fillRect(player.x, player.y - 8, healthBarWidth, healthBarHeight);
+            ctx.fillStyle = '#00ff00';
+            ctx.fillRect(player.x, player.y - 8, healthBarWidth * healthPercentage, healthBarHeight);
+            
+            // Draw fast gun indicator
+            if (player.fastGunTimer > 0) {
+                ctx.fillStyle = 'rgba(255, 217, 61, 0.7)';
+                const fastGunTimeLeft = player.fastGunTimer / 900;
+                ctx.fillRect(player.x, player.y - 12, player.width * fastGunTimeLeft, 2);
+            }
+            
+            // Draw teammates
+            player.teammates.forEach(teammate => {
+                ctx.fillStyle = '#6bcf7f';
+                ctx.fillRect(teammate.x, teammate.y, teammate.width, teammate.height);
+                
+                // Teammate health bar
+                const teammateHealthPercentage = teammate.health / teammate.maxHealth;
+                ctx.fillStyle = '#ff0000';
+                ctx.fillRect(teammate.x, teammate.y - 6, teammate.width, 2);
+                ctx.fillStyle = '#00ff00';
+                ctx.fillRect(teammate.x, teammate.y - 6, teammate.width * teammateHealthPercentage, 2);
+            });
+            
+            // Draw enemies
+            enemies.forEach(enemy => {
+                ctx.fillStyle = enemy.color;
+                ctx.fillRect(enemy.x, enemy.y, enemy.width, enemy.height);
+                
+                // Enemy health bar
+                const enemyHealthPercentage = enemy.health / enemy.maxHealth;
+                ctx.fillStyle = '#ff0000';
+                ctx.fillRect(enemy.x, enemy.y - 6, enemy.width, 2);
+                ctx.fillStyle = '#ffff00';
+                ctx.fillRect(enemy.x, enemy.y - 6, enemy.width * enemyHealthPercentage, 2);
+            });
+            
+            // Draw projectiles
+            ctx.fillStyle = '#ffff00';
+            projectiles.forEach(projectile => {
+                if (projectile.fromTeammate) {
+                    ctx.fillStyle = '#6bcf7f';
+                } else {
+                    ctx.fillStyle = '#ffff00';
+                }
+                ctx.fillRect(projectile.x, projectile.y, projectile.width, projectile.height);
+            });
+            
+            // Draw helicopter projectiles
+            ctx.fillStyle = '#4ecdc4';
+            helicopterProjectiles.forEach(projectile => {
+                ctx.fillRect(projectile.x, projectile.y, projectile.width, projectile.height);
+            });
+            
+            // Draw gems
+            ctx.fillStyle = '#00bfff';
+            gems.forEach(gem => {
+                ctx.fillRect(gem.x, gem.y, gem.width, gem.height);
+            });
+            
+            // Draw apples
+            apples.forEach(apple => {
+                ctx.fillStyle = apple.color;
+                ctx.fillRect(apple.x, apple.y, apple.width, apple.height);
+                
+                // Apple glow effect
+                const alpha = Math.sin(Date.now() * 0.01) * 0.3 + 0.7;
+                ctx.fillStyle = apple.color + Math.floor(alpha * 128).toString(16).padStart(2, '0');
+                ctx.fillRect(apple.x - 2, apple.y - 2, apple.width + 4, apple.height + 4);
+            });
+            
+            // Draw particles
+            particles.forEach(particle => {
+                const alpha = particle.life / particle.maxLife;
+                ctx.fillStyle = particle.color + Math.floor(alpha * 255).toString(16).padStart(2, '0');
+                ctx.fillRect(particle.x, particle.y, 3, 3);
+            });
+            
+            // Draw explosions
+            explosions.forEach(explosion => {
+                const alpha = explosion.life / explosion.maxLife;
+                ctx.beginPath();
+                ctx.arc(explosion.x, explosion.y, explosion.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(255, 100, 0, ${alpha * 0.8})`;
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                
+                // Inner explosion circle
+                ctx.beginPath();
+                ctx.arc(explosion.x, explosion.y, explosion.radius * 0.7, 0, Math.PI * 2);
+                ctx.strokeStyle = `rgba(255, 255, 0, ${alpha * 0.6})`;
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                
+                // Core explosion
+                ctx.beginPath();
+                ctx.arc(explosion.x, explosion.y, explosion.radius * 0.3, 0, Math.PI * 2);
+                ctx.fillStyle = `rgba(255, 255, 255, ${alpha * 0.9})`;
+                ctx.fill();
+            });
+        }
+
+        function updateUI() {
+            document.getElementById('health').textContent = Math.max(0, player.health);
+            document.getElementById('score').textContent = score;
+            document.getElementById('time').textContent = Math.floor(gameTime);
+            document.getElementById('level').textContent = level;
+            document.getElementById('nukes').textContent = player.nukes;
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('finalTime').textContent = Math.floor(gameTime);
+            document.getElementById('gameOver').style.display = 'block';
+            
+            // Stop background music
+            if (backgroundMusicSource) {
+                backgroundMusicSource.stop();
+            }
+        }
+
+        let lastTime = 0;
+        let shootTimer = 0;
+        let enemySpawnTimer = 0;
+        let appleSpawnTimer = 0;
+        let helicopterShootTimer = 0;
+
+        function gameLoop(currentTime = 0) {
+            if (!gameRunning) return;
+            
+            const deltaTime = currentTime - lastTime;
+            lastTime = currentTime;
+            
+            gameTime += deltaTime / 1000;
+            
+            // Update game objects
+            updatePlayer();
+            updateEnemies();
+            updateProjectiles();
+            updateApples();
+            updateGems();
+            updateParticles();
+            updateExplosions();
+            
+            // Check for nuke rewards
+            checkNukeReward();
+            
+            // Spawn enemies
+            enemySpawnTimer += deltaTime;
+            const spawnRate = Math.max(500 - level * 20, 100);
+            if (enemySpawnTimer > spawnRate) {
+                spawnEnemy();
+                enemySpawnTimer = 0;
+            }
+            
+            // Spawn apples (every 8-15 seconds)
+            appleSpawnTimer += deltaTime;
+            const appleSpawnRate = 8000 + Math.random() * 7000; // 8-15 seconds
+            if (appleSpawnTimer > appleSpawnRate) {
+                spawnApple();
+                appleSpawnTimer = 0;
+            }
+            
+            // Auto-shoot
+            shootTimer += deltaTime;
+            const shootRate = player.fastGunTimer > 0 ? 150 : 300; // Fast gun shoots faster
+            if (shootTimer > shootRate) {
+                shootProjectile();
+                shootTimer = 0;
+            }
+            
+            // Helicopter shooting
+            if (player.helicopterTimer > 0) {
+                helicopterShootTimer += deltaTime;
+                if (helicopterShootTimer > 500) {
+                    shootHelicopterProjectile();
+                    helicopterShootTimer = 0;
+                }
+            }
+            
+            // Draw everything
+            draw();
+            updateUI();
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Initialize the game
+        updateUI();
+    </script>
+</body>
+</html>
